@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 470" role="img" aria-labelledby="title desc">
+  <title id="title">How a signature is created and checked</title>
+  <desc id="desc">The identity provider hashes the message and uses its private key to produce a signature. The API hashes the same message and checks that signature with the public key.</desc>
+  <rect width="980" height="470" fill="#f3efe6"/>
+  <style>
+    .label { font: 700 22px Georgia, "Iowan Old Style", serif; fill: #221c16; }
+    .box { fill: #fbfaf6; stroke: #221c16; stroke-width: 1.6; }
+    .text { font: 16px ui-sans-serif, system-ui, sans-serif; fill: #221c16; }
+    .small { font: 13px ui-sans-serif, system-ui, sans-serif; fill: #6b6258; }
+    .arrow { stroke: #8d3b2a; stroke-width: 1.8; fill: none; marker-end: url(#head); }
+  </style>
+  <defs>
+    <marker id="head" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+      <path d="M0,0 L8,4 L0,8 Z" fill="#8d3b2a"/>
+    </marker>
+  </defs>
+
+  <text class="label" x="36" y="42">CREATE</text>
+  <text class="small" x="150" y="40">done once, by the identity provider</text>
+
+  <rect class="box" x="36" y="64" width="140" height="64" rx="8"/>
+  <text class="text" x="106" y="101" text-anchor="middle">Message</text>
+
+  <path class="arrow" d="M180 96 H208"/>
+  <rect class="box" x="212" y="64" width="140" height="64" rx="8"/>
+  <text class="text" x="282" y="101" text-anchor="middle">SHA-256</text>
+
+  <path class="arrow" d="M356 96 H384"/>
+  <rect class="box" x="388" y="64" width="130" height="64" rx="8"/>
+  <text class="text" x="453" y="101" text-anchor="middle">Digest</text>
+
+  <path class="arrow" d="M522 96 H550"/>
+  <rect class="box" x="554" y="56" width="180" height="80" rx="8"/>
+  <text class="text" x="644" y="90" text-anchor="middle">Private key</text>
+  <text class="small" x="644" y="112" text-anchor="middle">Identity provider</text>
+
+  <path class="arrow" d="M738 96 H766"/>
+  <rect class="box" x="770" y="64" width="170" height="64" rx="8"/>
+  <text class="text" x="855" y="101" text-anchor="middle">Signature</text>
+
+  <text class="label" x="36" y="210">CHECK</text>
+  <text class="small" x="140" y="208">done on every request, by your API</text>
+
+  <rect class="box" x="36" y="232" width="160" height="64" rx="8"/>
+  <text class="text" x="116" y="269" text-anchor="middle">Same message</text>
+
+  <path class="arrow" d="M200 264 H228"/>
+  <rect class="box" x="232" y="232" width="140" height="64" rx="8"/>
+  <text class="text" x="302" y="269" text-anchor="middle">SHA-256</text>
+
+  <path class="arrow" d="M376 264 H404"/>
+  <rect class="box" x="408" y="232" width="130" height="64" rx="8"/>
+  <text class="text" x="473" y="269" text-anchor="middle">Digest</text>
+
+  <path class="arrow" d="M542 264 H620"/>
+  <rect class="box" x="624" y="220" width="200" height="88" rx="8" stroke="#8d3b2a"/>
+  <text class="text" x="724" y="258" text-anchor="middle">Public key check</text>
+  <text class="small" x="724" y="280" text-anchor="middle">your API</text>
+
+  <path class="arrow" d="M828 264 H856"/>
+  <rect class="box" x="860" y="232" width="84" height="64" rx="8"/>
+  <text class="text" x="902" y="269" text-anchor="middle">Yes</text>
+
+  <path class="arrow" d="M855 128 V188 H724 V216"/>
+  <text class="small" x="790" y="180">signature only</text>
+</svg>
