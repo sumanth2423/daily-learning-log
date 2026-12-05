@@ -1,93 +1,143 @@
 ---
-title: The RSA rumor, for the rest of us
+title: RSA, if you already live in APIs
 date: 2026-12-05
 tag: security
-summary: RSA-2048 was not broken. The papers were about the next lock, and a working engineer still has a Monday list.
+summary: Two keys, what they do on a JWT, where SSO and token exchange use them, and what last week's rumor did not break.
 ---
 
-On Sunday, a post on X said a frontier AI lab may have cracked 2048-bit RSA, the encryption under a lot of online banking. Elon Musk replied, "I've heard this from a few people." By Monday's close the market had treated that as news. Palo Alto Networks was up about 10%, Cloudflare about 12%, and Anthropic, the lab the rumor pointed at, about 16%.
+If you build APIs, you already use this. The request comes in over HTTPS. The caller presents a bearer token. When that token is a JWT with `alg` set to `RS256`, the signature was made with RSA, and your service checks it with a public key. The same public key is what single sign-on and token exchange quietly depend on.
 
-That night Anthropic published the papers. They were not about RSA.
+RSA is three surnames: Rivest, Shamir, Adleman, the people who published the scheme in the 1970s. RSA Security, the company that sells login products, is a different thing that happens to share the initials. Last week a rumor used those initials to mean "online banking is unlocked." The papers that followed were about a different lock. Both sentences are easier once the picture is clear.
 
-I don't design cryptosystems. I ship services. This is the version of the week I want on hand the next time a Slack thread starts with "are we exposed?"
+## Two keys, and the two jobs they have
 
-## Two different locks
+Start with the key you already know from `HS256`. One secret. Whoever has it can mint a token, and whoever has it can check a token. You share that secret with every service that needs to verify. That works inside one box. It gets awkward the moment five APIs all need to trust the same issuer, because every one of them can also forge tokens.
 
-RSA is a public-key scheme from the 1970s. Everyone can hold the public key. Only you hold the private one. The hard part, stated loosely, is factoring a number that is two enormous primes multiplied together. "2048-bit" is the size of that number. Bigger is slower to break and slower to use.
+RSA makes a pair instead of a single secret. The two halves are generated together. They are just numbers, very large ones. Publishing one half does not reveal the other, because recovering the private half means factoring a number that is two enormous primes multiplied together. "2048-bit" is the size of that number. Bigger is slower to break and slower to use. You do not write this arithmetic. A library did, and your API calls the library.
 
-You meet it without noticing. An HTTPS call has a handshake, and RSA or its cousin, elliptic curves, is often inside that handshake. A token signed with `RS256` is RSA with a hash. Some SSH keys are RSA. The code you wrote is usually one line that trusts a library.
+The pair has two jobs. They are easy to mix up, and the mix-up is why JWTs feel mysterious.
+
+![Hide a message with a public padlock, or prove who sent a readable letter with a private seal](../assets/rsa-two-jobs.jpg)
+
+**Hide.** You lock a message with someone else's public key. Only their private key opens it. Anyone can close that padlock. One person can open it. APIs almost never encrypt a JSON body this way. RSA is slow, and request bodies are large. HTTPS uses a public key only for a moment, to agree on a fast shared secret, and then the bytes of the request ride on that fast secret.
+
+**Prove.** You stamp a message with your own private key. Anyone who has your public key can check the stamp. The letter stays readable. Editing one character breaks the stamp. This is the job your API does on every authenticated call.
+
+The private key stays with the signer. For most of us that signer is the identity provider, not the API. The API holds the public key and a list of checks.
+
+## A JWT is a signed letter
+
+A JWT is three pieces of text joined by dots: header, payload, signature.
+
+![A JWT split into a header, a readable payload, and a signature](../assets/rsa-jwt-parts.jpg)
+
+The header names the algorithm. `RS256` means "RSA signature, with SHA-256." The payload is the claims: who the caller is, which API the token was minted for, when it expires. It is base64, which looks secret and is not. Anyone who has the string can read it. The signature is the stamp. It is the only part the private key creates, and the only part the public key is asked to judge.
 
 ```python
-import requests
+import base64
+import json
+
+def read_claims(token):
+    payload = token.split(".")[1]
+    padding = "=" * (-len(payload) % 4)
+    raw = base64.urlsafe_b64decode(payload + padding)
+    return json.loads(raw)
+```
+
+That function does no security check. It only shows why you must not put a password, a card number, or a raw secret in a JWT. The signature does not hide the payload. It stops a stranger from changing `"role": "reader"` into `"role": "admin"` and still having a token your API will accept.
+
+Checking it is a library call, and the key you pass is the public one:
+
+```python
 import jwt
 
-def call_bank():
-    return requests.get("https://bank.example")
-
-def issue_token(user_id, private_key):
-    return jwt.encode({"sub": user_id}, private_key, algorithm="RS256")
-```
-
-`RS256` is the whole briefing. Those five characters mean the signature is RSA.
-
-RSA Security, the company, is a different noun. They sell identity products. On December 3 they had to publish a note that says, in plainer words: we are not the algorithm, and the algorithm was not broken. A week in which a company has to explain its own initials is a messy week.
-
-## What the papers were about
-
-The four papers, which Anthropic says unreleased Claude models helped find, are about lattice cryptography. Lattices are the math under ML-KEM and ML-DSA, two standards NIST finished in 2024 so the world would have locks a future quantum computer cannot kick in. People have been moving toward those locks because a big enough quantum computer is expected to break RSA and elliptic curves. NIST's transition plan, published in October, deprecates those older algorithms after 2030 and disallows them after 2035.
-
-So the rumor and the research pointed at opposite generations. The rumor said today's lock is open. The research poked at tomorrow's lock.
-
-One paper describes a quantum algorithm that attacks the problems behind both standards faster than the previous best ideas, and only at key sizes much larger than the ones anyone deploys. Anthropic wrote that for real-world sizes the method is still dramatically slower than attacks that already exist, that they tried to stretch it into a practical break, and that they could not. Their line was that the results do not have practical consequences for today's security systems.
-
-The Cryptography Incident Review Group, a set of outside cryptographers who saw the work starting November 16, said on November 30 that the attack falls far short of compromising the NIST standards. They called the scale galactic. It also needs a large quantum computer, which is a different and much more expensive machine than the one the papers were written on.
-
-They added the sentence that keeps the story alive: it is reasonable to expect the attack to be improved, and the open question is whether those improvements ever reach the key sizes people actually use. Scott Aaronson called it a major development in cryptanalysis, and not an imminent danger to current encryption.
-
-Anthropic also said the results lower their long-term confidence in structured lattices, the efficient kind NIST picked. The sturdier-looking alternatives need bigger keys, which is why the practical people hesitated. If lattices ever did fail, there is no obvious next drawer to open. That is why the sober advice is to keep more than one kind of math in the plan, and to build systems that can swap a scheme without a rewrite.
-
-## What I am not going to pretend
-
-Later in the week the NSA told owners of national security systems to speed up the move to post-quantum cryptography, and a long list of companies, Amazon through Oracle, said the same in public. Some of what frontier labs briefed to the government has not been published. I have seen guesses about what that briefing contains. A guess is not a finding. Until there is a paper, the honest sentence is that the public result does not break RSA-2048 and does not break the lattice standards at the sizes we use.
-
-There is an older fact that was true before any of this, and is still the reason the calendar matters. Someone can record encrypted traffic today and wait. That is called harvest now, decrypt later. The recording is useless until a future machine can open it. The 2030 and 2035 dates are about finishing the move before that wait pays off. A rumor does not move those dates onto this Friday. A real, published break would. We do not have one.
-
-## Monday, if you own a service
-
-The useful move is not a heroic patch. A rushed change to cryptographic settings is how you take down clients who were fine on Sunday. Turning certificate checks off because the internet feels scary is the actual bug:
-
-```python
-requests.get(url, verify=False)
-```
-
-Leave verification on. If a handshake fails, fix the certificate, not the check.
-
-The work that fits a rising engineer is an inventory of the service you already own. Four places cover most of a normal backend.
-
-- The TLS certificate in front of the app, and the library that speaks HTTPS.
-- Tokens you sign or accept, and the algorithm string. `RS256` and `ES256` are the ones to notice. `ES256` is elliptic curves, which sit on the same long-term clock as RSA.
-- SSH keys on the boxes that deploy, and any webhook you sign.
-- Fields you encrypt yourself, which should already be a library call and not a function you wrote from a blog.
-
-Write that list down. It is the thing security teams mean by a cryptographic inventory, scoped to one service. Showing up with it is a real contribution. Waiting to become a cryptographer first is how the list stays blank.
-
-When you add a new signature, put the algorithm in one named place, with a comment a teammate can find during the next scare.
-
-```python
-SIGNING_ALGORITHM = "RS256"
-
-def issue_token(user_id, private_key):
-    return jwt.encode(
-        {"sub": user_id},
-        private_key,
-        algorithm=SIGNING_ALGORITHM,
+def caller(authorization, public_key):
+    scheme, token = authorization.split(" ", 1)
+    if scheme.lower() != "bearer":
+        raise PermissionError("bearer token required")
+    return jwt.decode(
+        token,
+        public_key,
+        algorithms=["RS256"],
+        audience="orders-api",
+        issuer="https://login.example",
     )
 ```
 
-That constant will not survive a migration unchanged. It will survive a search. Forty copies of the string `"RS256"` hidden in handlers will not.
+Four checks, and they are the whole of "is this caller allowed to reach this route":
 
-Keep the TLS library and the JWT library on their updates. If a practical attack ever lands, it will arrive as a release note, and the engineer who can bump a dependency and roll a service will matter more than the one who re-derived the math.
+- The signature matches the public key. Someone with the private key stamped this exact payload.
+- The issuer is the identity provider you trust, not a token from a stranger's auth server.
+- The audience is this API. A token minted for the billing API is not a token for the orders API.
+- The expiry is still in the future. Libraries check this when you decode.
 
-If a teammate asks whether to panic, this is the whole answer. The locks on today's internet were not picked this week. The rumor was about RSA. The papers were about the lock people are moving to, and even that lock held at the sizes we use. The job, if you ship software, is to know which lock you installed and to leave yourself a way to change it.
+Pass `algorithms` yourself. A token is allowed to name its own algorithm in the header, and a sloppy verifier will believe it, including the infamous `none`. Your API decides the algorithm. The token does not.
 
-The Fortune account of the rumor and the papers is [here](https://fortune.com/2026/12/01/elon-musk-rsa-encryption-rumor-anthropic-claude-post-quantum-lattice-cryptography/). RSA Security's own note is [here](https://www.rsa.com/resources/blog/products-and-solutions/rsa-security-lattice-cryptography-and-rsa-2048/).
+`ES256` is the same shape with different math. E is elliptic curves, another public-key scheme. Private key signs, public key checks, payload still readable. If a design note says "move this API off RSA," the code change is often "also accept `ES256`" and "fetch the new public key," not a new endpoint.
+
+## SSO is a public key you agreed to trust
+
+Single sign-on means the user types a password into the identity provider, once. Your API never sees that password. The identity provider signs a token with its private key. Your API, or the app in front of it, already has the matching public key, or it fetches the key from a URL the provider publishes. That URL is the JWKS endpoint: a small JSON document of public keys. The JWT header carries a `kid`, a key id, so you know which key in the document stamped this token. Providers rotate keys. Your client should follow `kid` instead of pinning one key forever in a config file.
+
+![Login at the identity provider, a signed token, and your API checking it with the public key](../assets/rsa-sso-api.jpg)
+
+Some older SSO still uses SAML. The idea does not change. The identity provider signs an XML assertion with its private key. Your side checks that signature with the public key from the provider's metadata. The user still typed the password somewhere else.
+
+This is why five product teams can trust one login. They do not share a secret. They share a published key, and each of them can check a stamp without being able to make one.
+
+## Token exchange is the same stamp, a new audience
+
+A user token arrives at your API, and your API has to call another API on that user's behalf. The downstream API will reject the token, because the audience is you, not them. Token exchange is the fix. You hand the token you have to the authorization server. It checks that stamp, then mints a new token for the downstream audience, signed with the same private key.
+
+```python
+import requests
+
+def exchange(user_token, client_id, client_secret):
+    response = requests.post(
+        "https://login.example/oauth/token",
+        data={
+            "grant_type": "urn:ietf:params:oauth:grant-type:token-exchange",
+            "subject_token": user_token,
+            "subject_token_type": "urn:ietf:params:oauth:token-type:access_token",
+            "audience": "billing-api",
+            "client_id": client_id,
+            "client_secret": client_secret,
+        },
+        timeout=5,
+    )
+    response.raise_for_status()
+    return response.json()["access_token"]
+```
+
+The new token is readable too. What changed is the audience, and sometimes the scopes. The downstream API runs the same four checks against its own name. Service-to-service calls, the client-credentials grant, are the version with no user: your service authenticates, the authorization server signs an access token, the other API verifies `RS256`. Same public key. Same habit.
+
+Two rules sit on top of the snippet. Send the user's token only to the authorization server, over HTTPS. And the private key that signs these tokens does not belong in your repo, your container env as a pasted PEM you copied into Slack, or your logs. If you can mint tokens, you are the identity provider. Most APIs are not.
+
+## What last week was about
+
+On Sunday, November 29, a post on X said a frontier AI lab may have cracked 2048-bit RSA. Elon Musk replied, "I've heard this from a few people." Markets treated the initials as the story. By Monday's close Palo Alto Networks was up about 10%, Cloudflare about 12%, and Anthropic, the lab the rumor pointed at, about 16%.
+
+That night Anthropic published four papers. They were not about RSA. They were about lattice cryptography, the math under ML-KEM and ML-DSA, two standards NIST finished in 2024 as the locks a future quantum computer should not be able to break. One paper gives a quantum algorithm that beats older attacks on those problems, at key sizes much larger than the ones anyone deploys. Anthropic wrote that at real sizes the method is still dramatically slower than attacks that already exist, that they tried to turn it into a practical break, and that they could not.
+
+A group of outside cryptographers, the Cryptography Incident Review Group, had seen the work since November 16. On November 30 they said the attack falls far short of compromising those NIST standards. They called the scale galactic. It also needs a large quantum computer. They added that the attack will probably be improved, and that nobody yet knows whether a later version reaches the key sizes products use. Scott Aaronson called it a major piece of cryptanalysis, and not an imminent danger to current encryption.
+
+So the rumor and the papers pointed at opposite generations. The rumor said today's stamp can be forged. The papers poked at the stamp the industry is moving toward, and did not forge that one either.
+
+There is a slower clock underneath, and it was running before any of this. A big enough quantum computer is expected, someday, to break RSA and elliptic curves. NIST's plan deprecates those algorithms after 2030 and disallows them after 2035. Someone can record encrypted traffic now and hope to read it then. People call that harvest now, decrypt later. It is why the dates exist. It does not let anyone edit a JWT this afternoon.
+
+Later that week the NSA told operators of national security systems to speed the move, and a long list of companies said the same in public. Some of what labs briefed to the government is still unpublished. A guess about that briefing is not a finding. The published result does not break RSA-2048, and it does not break the lattice standards at the sizes in products.
+
+## What you change in an API, and what you leave alone
+
+Leave TLS verification on. A scary headline is a bad reason to ship `verify=False`, and a bad reason to accept whatever `alg` a token announces. A rushed rotation of signing keys, done because Slack is loud, is how you log every client out and learn who cached the old JWKS too long.
+
+Look at the service you own and answer four questions.
+
+- Are the tokens you accept `HS256`, `RS256`, or `ES256`? If they are `HS256`, every verifier holds the minting secret. That is worth a design conversation even in a quiet week.
+- Which JWKS URL do you fetch, and do you select the key by `kid`?
+- Which issuer and which audience do you require?
+- If you exchange tokens, which audience do you ask for, and which API do you send the result to?
+
+Keep the JWT library and the TLS stack on their updates. If a practical break ever shows up, it will show up as a release note. The private key stays with the identity provider. The public key is the one your API is allowed to know.
+
+The Fortune account of the rumor and the papers is [here](https://fortune.com/2026/12/01/elon-musk-rsa-encryption-rumor-anthropic-claude-post-quantum-lattice-cryptography/). RSA Security's note, including the "this was not RSA-2048" answer, is [here](https://www.rsa.com/resources/blog/products-and-solutions/rsa-security-lattice-cryptography-and-rsa-2048/).

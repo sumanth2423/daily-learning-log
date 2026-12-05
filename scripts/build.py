@@ -83,6 +83,13 @@ def is_quote(line: str) -> bool:
     return line.startswith("> ")
 
 
+IMAGE_LINE = re.compile(r"^!\[([^\]]*)\]\(([^)\s]+)\)$")
+
+
+def is_image(line: str) -> bool:
+    return bool(IMAGE_LINE.match(line.strip()))
+
+
 def markdown_to_html(text: str) -> str:
     lines = text.replace("\r\n", "\n").split("\n")
     blocks: list[str] = []
@@ -134,6 +141,16 @@ def markdown_to_html(text: str) -> str:
             blocks.append("<hr>")
             i += 1
             continue
+        image = IMAGE_LINE.match(line.strip())
+        if image:
+            alt, src = image.group(1), image.group(2)
+            blocks.append(
+                "<figure>"
+                f'<img src="{html.escape(src, quote=True)}" alt="{html.escape(alt)}">'
+                "</figure>"
+            )
+            i += 1
+            continue
         paragraph: list[str] = []
         while i < len(lines) and lines[i].strip() and not _starts_block(lines[i]):
             paragraph.append(lines[i].strip())
@@ -149,6 +166,7 @@ def _starts_block(line: str) -> bool:
         or is_ul(line)
         or is_ol(line)
         or is_quote(line)
+        or is_image(line)
         or line.strip() == "---"
     )
 
@@ -293,7 +311,9 @@ def build() -> None:
         shutil.rmtree(SITE_DIR)
     (SITE_DIR / "posts").mkdir(parents=True)
     (SITE_DIR / "assets").mkdir()
-    shutil.copy(ASSETS_DIR / "style.css", SITE_DIR / "assets" / "style.css")
+    for asset in ASSETS_DIR.iterdir():
+        if asset.is_file():
+            shutil.copy(asset, SITE_DIR / "assets" / asset.name)
     (SITE_DIR / ".nojekyll").write_text("", encoding="utf-8")
     posts = load_posts()
     (SITE_DIR / "index.html").write_text(render_index(posts), encoding="utf-8")
